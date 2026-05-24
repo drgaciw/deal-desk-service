@@ -3,7 +3,9 @@ package com.aciworldwide.dealdesk.service.impl;
 import java.math.BigDecimal;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
@@ -41,6 +43,11 @@ import lombok.extern.slf4j.Slf4j;
 @Service
 @RequiredArgsConstructor
 public class DealServiceImpl implements DealService {
+    private static final Set<DealStatus> NON_UPDATABLE_STATUSES = EnumSet.of(
+            DealStatus.APPROVED, DealStatus.CLOSED_WON, DealStatus.CLOSED_LOST);
+    private static final Set<DealStatus> NON_CANCELLABLE_STATUSES = EnumSet.of(
+            DealStatus.CLOSED_WON, DealStatus.CLOSED_LOST, DealStatus.CANCELLED);
+
     private final DealRepository dealRepository;
     private final SalesforceService salesforceService;
     private final PricingRuleEngine pricingRuleEngine;
@@ -62,12 +69,12 @@ public class DealServiceImpl implements DealService {
 
         tcvRuleExecutorService.executeTCVRules(deal);
 
-        if (!salesforceService.validateOpportunityExists(deal.getSalesforceOpportunityId())) {
-            throw new IllegalArgumentException("Salesforce opportunity does not exist for deal: " + deal.getId());
-        }
-
         if (dealRepository.existsBySalesforceOpportunityId(deal.getSalesforceOpportunityId())) {
             throw new IllegalArgumentException("Deal already exists for opportunity: " + deal.getSalesforceOpportunityId());
+        }
+
+        if (!salesforceService.validateOpportunityExists(deal.getSalesforceOpportunityId())) {
+            throw new IllegalArgumentException("Salesforce opportunity does not exist for deal: " + deal.getId());
         }
 
         salesforceService.syncDealToOpportunity(deal);
@@ -92,6 +99,9 @@ public class DealServiceImpl implements DealService {
             throw new IllegalArgumentException("Updated deal cannot be null");
         }
         Deal existingDeal = getDealById(id);
+        if (NON_UPDATABLE_STATUSES.contains(existingDeal.getStatus())) {
+            throw new InvalidDealStateException("Cannot update deal in status: " + existingDeal.getStatus());
+        }
         validateDealUpdate(existingDeal, deal);
         updateDealFields(existingDeal, deal);
 
@@ -188,6 +198,9 @@ public class DealServiceImpl implements DealService {
     @CachePut(value = "deals", key = "#id")
     public Deal rejectDeal(String id, String rejectorUserId, String reason) {
         Deal deal = getDealById(id);
+        if (!DealStatus.SUBMITTED.equals(deal.getStatus()) && !DealStatus.IN_REVIEW.equals(deal.getStatus())) {
+            throw new InvalidDealStateException("Cannot reject deal from status: " + deal.getStatus());
+        }
         deal.setStatus(DealStatus.REJECTED);
         deal.setNotes(reason);
         dealStatusRuleExecutorService.executeDealStatusRules(deal);
@@ -198,6 +211,9 @@ public class DealServiceImpl implements DealService {
     @CachePut(value = "deals", key = "#id")
     public Deal cancelDeal(String id, String reason) {
         Deal deal = getDealById(id);
+        if (NON_CANCELLABLE_STATUSES.contains(deal.getStatus())) {
+            throw new InvalidDealStateException("Cannot cancel deal in status: " + deal.getStatus());
+        }
         deal.setStatus(DealStatus.CANCELLED);
         deal.setNotes(reason);
         dealStatusRuleExecutorService.executeDealStatusRules(deal);

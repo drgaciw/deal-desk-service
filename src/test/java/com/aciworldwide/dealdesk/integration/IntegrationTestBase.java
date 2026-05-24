@@ -2,25 +2,30 @@ package com.aciworldwide.dealdesk.integration;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MongoDBContainer;
 import org.testcontainers.utility.DockerImageName;
 
 public abstract class IntegrationTestBase {
 
-    public static MongoDBContainer mongoDBContainer = 
-        new MongoDBContainer(DockerImageName.parse("mongo:6.0.9"));
+    public static final MongoDBContainer mongoDBContainer;
 
     static {
-        // Start the container once before any tests run.
-        mongoDBContainer.start();
+        MongoDBContainer container = new MongoDBContainer(DockerImageName.parse("mongo:6.0.9"));
+        if (DockerClientFactory.instance().isDockerAvailable()) {
+            container.start();
+            mongoDBContainer = container;
+        } else {
+            mongoDBContainer = container;
+        }
     }
 
-    // Bind the container's replica set URI and Salesforce properties to the Spring context.
     @DynamicPropertySource
     static void setMongoProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.data.mongodb.uri", mongoDBContainer::getReplicaSetUrl);
-        
-        // Provide dummy Salesforce configuration properties to satisfy binding validation.
+        if (mongoDBContainer.isRunning()) {
+            registry.add("spring.data.mongodb.uri", mongoDBContainer::getReplicaSetUrl);
+        }
+
         registry.add("salesforce.clientId", () -> "dummyClientId");
         registry.add("salesforce.opportunityPricebookId", () -> "dummyOpportunityPricebookId");
         registry.add("salesforce.password", () -> "dummyPassword");
@@ -29,4 +34,4 @@ public abstract class IntegrationTestBase {
         registry.add("salesforce.baseUrl", () -> "https://dummy.salesforce.com");
         registry.add("salesforce.securityToken", () -> "dummySecurityToken");
     }
-} 
+}

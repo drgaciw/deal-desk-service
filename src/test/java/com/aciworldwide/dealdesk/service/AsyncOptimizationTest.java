@@ -24,6 +24,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -102,15 +103,15 @@ public class AsyncOptimizationTest {
 
         when(dealRepository.findAllById(ids)).thenReturn(deals);
 
-        // Simulate delay in Salesforce service
+        // Simulate delay in Salesforce batch service
         doAnswer(invocation -> {
             try {
                 Thread.sleep(200);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return new Deal();
-        }).when(salesforceService).syncDealToOpportunity(any());
+            return null;
+        }).when(salesforceService).batchUpdateOpportunities(anyList());
 
         long start = System.currentTimeMillis();
         dealController.batchSyncWithSalesforce(ids);
@@ -119,10 +120,10 @@ public class AsyncOptimizationTest {
         long duration = end - start;
         System.out.println("Execution Duration: " + duration + "ms");
 
-        // Assert that the duration is short (Asynchronous behavior)
+        // Assert that the duration is short (asynchronous behavior)
         assertThat(duration).isLessThan(200);
 
-        // Verify that the operation completes eventually
-        verify(salesforceService, timeout(2000).times(3)).syncDealToOpportunity(any());
+        // Verify that the batch operation completes eventually
+        verify(salesforceService, timeout(2000).times(1)).batchUpdateOpportunities(deals);
     }
 }

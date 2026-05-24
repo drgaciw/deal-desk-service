@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.util.Collections;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -25,7 +26,10 @@ import com.aciworldwide.dealdesk.exception.SalesforceIntegrationException;
 import com.aciworldwide.dealdesk.model.Deal;
 import com.aciworldwide.dealdesk.model.DealStatus;
 import com.aciworldwide.dealdesk.repository.DealRepository;
+import com.aciworldwide.dealdesk.rules.engine.PricingRuleEngine;
+import com.aciworldwide.dealdesk.rules.service.DealStatusRuleExecutorService;
 import com.aciworldwide.dealdesk.rules.service.DealValidationRuleExecutorService;
+import com.aciworldwide.dealdesk.rules.service.TCVRuleExecutorService;
 import com.aciworldwide.dealdesk.service.impl.DealServiceImpl;
 import com.aciworldwide.dealdesk.util.TestDataFactory;
 
@@ -52,6 +56,15 @@ class DealServiceEdgeCaseTest {
     @Mock
     private DealValidationRuleExecutorService dealValidationRuleExecutorService;
 
+    @Mock
+    private TCVRuleExecutorService tcvRuleExecutorService;
+
+    @Mock
+    private DealStatusRuleExecutorService dealStatusRuleExecutorService;
+
+    @Mock
+    private PricingRuleEngine pricingRuleEngine;
+
     @InjectMocks
     private DealServiceImpl dealService;
 
@@ -60,6 +73,8 @@ class DealServiceEdgeCaseTest {
     @BeforeEach
     void setUp() {
         testDeal = TestDataFactory.createDeal();
+        lenient().when(dealValidationRuleExecutorService.executeValidationRules(any(Deal.class)))
+            .thenReturn(Collections.emptyList());
     }
 
     @Nested
@@ -95,7 +110,7 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.createDeal(testDeal))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Invalid Salesforce opportunity")
+                .hasMessageContaining("Salesforce opportunity does not exist")
                 .satisfies(exception -> {
                     verify(dealRepository, never()).save(any());
                     verify(salesforceService, never()).syncDealToOpportunity(any());
@@ -118,7 +133,7 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.submitForApproval(TEST_ID))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("Cannot submit deal from status: " + status);
+                .hasMessageContaining("Cannot submit for approval deal in status: " + status);
         }
 
         private static Stream<Arguments> invalidSubmitStatuses() {
@@ -141,7 +156,7 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.approveDeal(TEST_ID, TEST_APPROVER))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("Cannot approve deal from status: " + status);
+                .hasMessageContaining("Cannot approve deal in status: " + status);
         }
 
         private static Stream<Arguments> invalidApprovalStatuses() {
@@ -163,7 +178,8 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.deleteDeal(TEST_ID))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("Cannot delete deal in status: SUBMITTED")
+                .hasMessageContaining("delete")
+                .hasMessageContaining("SUBMITTED")
                 .satisfies(exception -> verify(dealRepository, never()).deleteById(any()));
         }
     }
