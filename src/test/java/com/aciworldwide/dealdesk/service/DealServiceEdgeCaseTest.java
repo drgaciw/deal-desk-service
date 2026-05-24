@@ -178,9 +178,8 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.deleteDeal(TEST_ID))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("delete")
-                .hasMessageContaining("SUBMITTED")
-                .satisfies(exception -> verify(dealRepository, never()).deleteById(any()));
+                .hasMessage("Cannot perform action 'delete' on deal in status SUBMITTED")
+                .satisfies(exception -> verify(dealRepository, never()).delete(any()));
         }
     }
 

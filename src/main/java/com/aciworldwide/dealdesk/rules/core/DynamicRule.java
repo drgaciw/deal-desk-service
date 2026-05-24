@@ -104,6 +104,6 @@ public class DynamicRule implements Rule {
         if (getPriority() > rule.getPriority()) {
             return 1;
         }
-        return getName().compareTo(rule.getName());
+        return Objects.compare(getName(), rule.getName(), String::compareTo);
     }
 }

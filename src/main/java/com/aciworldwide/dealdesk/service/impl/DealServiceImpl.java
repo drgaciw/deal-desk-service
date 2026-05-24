@@ -74,7 +74,7 @@ public class DealServiceImpl implements DealService {
         }
 
         if (!salesforceService.validateOpportunityExists(deal.getSalesforceOpportunityId())) {
-            throw new IllegalArgumentException("Salesforce opportunity does not exist for deal: " + deal.getId());
+            throw new IllegalArgumentException("Salesforce opportunity does not exist for opportunity: " + deal.getSalesforceOpportunityId());
         }
 
         salesforceService.syncDealToOpportunity(deal);
