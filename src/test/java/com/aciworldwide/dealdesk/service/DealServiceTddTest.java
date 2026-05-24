@@ -119,11 +119,11 @@ class DealServiceTddTest {
             // Then
             assertThat(result).isNotNull();
             
-            InOrder order = inOrder(dealValidationRuleExecutorService, tcvRuleExecutorService,
-                                  dealRepository, salesforceService);
+            InOrder order = inOrder(dealValidationRuleExecutorService, dealRepository,
+                                  tcvRuleExecutorService, salesforceService);
             order.verify(dealValidationRuleExecutorService).executeValidationRules(testDeal);
-            order.verify(tcvRuleExecutorService).executeTCVRules(testDeal);
             order.verify(dealRepository).existsBySalesforceOpportunityId(testDeal.getSalesforceOpportunityId());
+            order.verify(tcvRuleExecutorService).executeTCVRules(testDeal);
             order.verify(salesforceService).validateOpportunityExists(testDeal.getSalesforceOpportunityId());
             order.verify(salesforceService).syncDealToOpportunity(testDeal);
             order.verify(dealRepository).save(testDeal);
@@ -156,6 +156,8 @@ class DealServiceTddTest {
                 .hasMessageContaining(DUPLICATE_DEAL_ERROR);
             
             verify(dealRepository, never()).save(any());
+            verify(tcvRuleExecutorService, never()).executeTCVRules(any());
+            verify(salesforceService, never()).validateOpportunityExists(any());
             verify(salesforceService, never()).syncDealToOpportunity(any());
         }
 

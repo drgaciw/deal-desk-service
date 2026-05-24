@@ -14,9 +14,6 @@ import org.springframework.cache.annotation.CachePut;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.annotation.LastModifiedBy;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.annotation.Version;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +44,7 @@ public class DealServiceImpl implements DealService {
             DealStatus.APPROVED, DealStatus.CLOSED_WON, DealStatus.CLOSED_LOST);
     private static final Set<DealStatus> NON_CANCELLABLE_STATUSES = EnumSet.of(
             DealStatus.CLOSED_WON, DealStatus.CLOSED_LOST, DealStatus.CANCELLED);
+    private static final Set<DealStatus> REJECTABLE_STATUSES = EnumSet.of(DealStatus.SUBMITTED);
 
     private final DealRepository dealRepository;
     private final SalesforceService salesforceService;
@@ -54,9 +52,6 @@ public class DealServiceImpl implements DealService {
     private final TCVRuleExecutorService tcvRuleExecutorService;
     private final DealValidationRuleExecutorService dealValidationRuleExecutorService;
     private final DealStatusRuleExecutorService dealStatusRuleExecutorService;
-
-    @Version
-    private Long version;
 
     @Override
     @CachePut(value = "deals", key = "#result.id")
@@ -67,11 +62,11 @@ public class DealServiceImpl implements DealService {
         validateNewDeal(deal);
         deal.setStatus(DealStatus.DRAFT);
 
-        tcvRuleExecutorService.executeTCVRules(deal);
-
         if (dealRepository.existsBySalesforceOpportunityId(deal.getSalesforceOpportunityId())) {
             throw new IllegalArgumentException("Deal already exists for opportunity: " + deal.getSalesforceOpportunityId());
         }
+
+        tcvRuleExecutorService.executeTCVRules(deal);
 
         if (!salesforceService.validateOpportunityExists(deal.getSalesforceOpportunityId())) {
             throw new IllegalArgumentException("Salesforce opportunity does not exist for opportunity: " + deal.getSalesforceOpportunityId());
@@ -197,8 +192,11 @@ public class DealServiceImpl implements DealService {
     @Override
     @CachePut(value = "deals", key = "#id")
     public Deal rejectDeal(String id, String rejectorUserId, String reason) {
+        validateRequiredText(rejectorUserId, "Rejector user ID");
+        validateRequiredText(reason, "Rejection reason");
+
         Deal deal = getDealById(id);
-        if (!DealStatus.SUBMITTED.equals(deal.getStatus()) && !DealStatus.IN_REVIEW.equals(deal.getStatus())) {
+        if (!REJECTABLE_STATUSES.contains(deal.getStatus())) {
             throw new InvalidDealStateException("Cannot reject deal from status: " + deal.getStatus());
         }
         deal.setStatus(DealStatus.REJECTED);
@@ -210,6 +208,8 @@ public class DealServiceImpl implements DealService {
     @Override
     @CachePut(value = "deals", key = "#id")
     public Deal cancelDeal(String id, String reason) {
+        validateRequiredText(reason, "Cancellation reason");
+
         Deal deal = getDealById(id);
         if (NON_CANCELLABLE_STATUSES.contains(deal.getStatus())) {
             throw new InvalidDealStateException("Cannot cancel deal in status: " + deal.getStatus());
@@ -372,9 +372,9 @@ public class DealServiceImpl implements DealService {
         return !existingDeal.getPricingModel().equals(newDeal.getPricingModel());
     }
 
-    @LastModifiedBy
-    private String lastModifiedBy;
-
-    @LastModifiedDate
-    private ZonedDateTime lastModifiedDate;
+    private static void validateRequiredText(String value, String fieldName) {
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException(fieldName + " is required");
+        }
+    }
 }

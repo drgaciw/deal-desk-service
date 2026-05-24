@@ -198,7 +198,11 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.updateDeal(TEST_ID, testDeal))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("Cannot update deal in status: " + status);
+                .hasMessageContaining("Cannot update deal in status: " + status)
+                .satisfies(exception -> {
+                    verify(dealRepository, never()).save(any());
+                    verify(tcvRuleExecutorService, never()).executeTCVRules(any());
+                });
         }
 
         private static Stream<Arguments> nonUpdateableStatuses() {
@@ -209,17 +213,76 @@ class DealServiceEdgeCaseTest {
             );
         }
 
-        @Test
-        @DisplayName("Should throw exception when rejecting deal from draft status")
-        void rejectDeal_FromDraftStatus_ThrowsException() {
+        @ParameterizedTest(name = "From {0} status")
+        @MethodSource("nonRejectableStatuses")
+        @DisplayName("Should throw exception when rejecting deal from invalid status")
+        void rejectDeal_FromInvalidStatus_ThrowsException(DealStatus status) {
             // Arrange
-            testDeal.setStatus(DealStatus.DRAFT);
+            testDeal.setStatus(status);
             when(dealRepository.findById(TEST_ID)).thenReturn(Optional.of(testDeal));
 
             // Act & Assert
             assertThatThrownBy(() -> dealService.rejectDeal(TEST_ID, TEST_REJECTOR, TEST_REASON))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("Cannot reject deal from status: DRAFT");
+                .hasMessageContaining("Cannot reject deal from status: " + status)
+                .satisfies(exception -> {
+                    verify(dealRepository, never()).save(any());
+                    verify(dealStatusRuleExecutorService, never()).executeDealStatusRules(any());
+                });
+        }
+
+        private static Stream<Arguments> nonRejectableStatuses() {
+            return Stream.of(
+                Arguments.of(DealStatus.DRAFT),
+                Arguments.of(DealStatus.IN_REVIEW),
+                Arguments.of(DealStatus.APPROVED),
+                Arguments.of(DealStatus.REJECTED),
+                Arguments.of(DealStatus.CLOSED_WON)
+            );
+        }
+
+        @ParameterizedTest(name = "Missing {0}")
+        @MethodSource("invalidRejectInputs")
+        @DisplayName("Should throw exception when rejecting deal with invalid input")
+        void rejectDeal_WithInvalidInput_ThrowsException(String caseName, String rejectorUserId, String reason) {
+            testDeal.setStatus(DealStatus.SUBMITTED);
+
+            assertThatThrownBy(() -> dealService.rejectDeal(TEST_ID, rejectorUserId, reason))
+                .isInstanceOf(IllegalArgumentException.class)
+                .satisfies(exception -> {
+                    verify(dealRepository, never()).findById(any());
+                    verify(dealRepository, never()).save(any());
+                });
+        }
+
+        private static Stream<Arguments> invalidRejectInputs() {
+            return Stream.of(
+                Arguments.of("rejector user ID", null, TEST_REASON),
+                Arguments.of("rejector user ID", "  ", TEST_REASON),
+                Arguments.of("rejection reason", TEST_REJECTOR, null),
+                Arguments.of("rejection reason", TEST_REJECTOR, "  ")
+            );
+        }
+
+        @ParameterizedTest(name = "Missing {0}")
+        @MethodSource("invalidCancelReasons")
+        @DisplayName("Should throw exception when canceling deal without reason")
+        void cancelDeal_WithInvalidReason_ThrowsException(String caseName, String reason) {
+            testDeal.setStatus(DealStatus.DRAFT);
+
+            assertThatThrownBy(() -> dealService.cancelDeal(TEST_ID, reason))
+                .isInstanceOf(IllegalArgumentException.class)
+                .satisfies(exception -> {
+                    verify(dealRepository, never()).findById(any());
+                    verify(dealRepository, never()).save(any());
+                });
+        }
+
+        private static Stream<Arguments> invalidCancelReasons() {
+            return Stream.of(
+                Arguments.of("cancellation reason", null),
+                Arguments.of("cancellation reason", "  ")
+            );
         }
 
         @ParameterizedTest(name = "In {0} status")
@@ -233,7 +296,11 @@ class DealServiceEdgeCaseTest {
             // Act & Assert
             assertThatThrownBy(() -> dealService.cancelDeal(TEST_ID, TEST_REASON))
                 .isInstanceOf(InvalidDealStateException.class)
-                .hasMessageContaining("Cannot cancel deal in status: " + status);
+                .hasMessageContaining("Cannot cancel deal in status: " + status)
+                .satisfies(exception -> {
+                    verify(dealRepository, never()).save(any());
+                    verify(dealStatusRuleExecutorService, never()).executeDealStatusRules(any());
+                });
         }
 
         private static Stream<Arguments> nonCancellableStatuses() {
