@@ -268,6 +268,23 @@ rules:
 
 ## Development
 
+### Code intelligence (GitNexus)
+
+GitNexus builds a local code-intelligence index of this repo—symbols, call relationships, and execution flows—for safer exploration and change-impact analysis in agents and IDEs.
+
+Generate the index from the repo root:
+
+```bash
+npx gitnexus analyze
+```
+
+The `.gitnexus/` directory is gitignored; each developer regenerates it locally. Run `npx gitnexus status` to check whether the index is fresh.
+
+**Cursor:** Reload the window after clone so [`.cursor/mcp.json`](.cursor/mcp.json) connects the GitNexus MCP server. Or run `npx gitnexus setup` once per machine for global MCP instead.
+
+- [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) — agent rules and MCP tool usage
+- [.claude/skills/gitnexus/](.claude/skills/gitnexus/) — CLI and MCP workflow guides
+
 ### Project Structure
 
 ```
