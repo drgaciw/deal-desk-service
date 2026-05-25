@@ -81,7 +81,6 @@ class DealServiceImplTest {
     void createDeal_DuplicateOpportunityId_ThrowsException() {
         // Given
         when(dealRepository.existsBySalesforceOpportunityId(any())).thenReturn(true);
-        when(salesforceService.validateOpportunityExists(anyString())).thenReturn(true);
 
         // When/Then
         assertThatThrownBy(() -> dealService.createDeal(testDeal))

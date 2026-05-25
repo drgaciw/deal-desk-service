@@ -70,7 +70,7 @@ public class RuleExecutionService {
         Expression action = getOrCompileExpression(definition.getActionExpression());
         
         return new DynamicRule(
-            definition.getName(),
+            definition.getName() != null ? definition.getName() : definition.getRuleKey(),
             definition.getDescription(),
             definition.getPriority(),
             condition,

@@ -1,6 +1,7 @@
 package com.aciworldwide.dealdesk.service;
 
 import com.aciworldwide.dealdesk.exception.SalesforceIntegrationException;
+import com.aciworldwide.dealdesk.exception.InvalidDealStateException;
 import com.aciworldwide.dealdesk.model.Deal;
 import com.aciworldwide.dealdesk.model.DealStatus;
 import com.aciworldwide.dealdesk.repository.DealRepository;
@@ -14,10 +15,15 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,7 +41,7 @@ class DealServiceTddTest {
 
     private static final String SALESFORCE_ERROR = "Invalid Salesforce opportunity ID";
     private static final String VALIDATION_ERROR = "Validation rule failed";
-    private static final String DUPLICATE_DEAL_ERROR = "Deal with this Salesforce opportunity ID already exists";
+    private static final String DUPLICATE_DEAL_ERROR = "Deal already exists for opportunity";
     private static final String NULL_DEAL_ERROR = "Deal cannot be null";
 
     @Mock
@@ -58,6 +64,16 @@ class DealServiceTddTest {
     @BeforeEach
     void setUp() {
         testDeal = TestDataFactory.createDeal();
+        lenient().when(dealValidationRuleExecutorService.executeValidationRules(any(Deal.class)))
+            .thenReturn(Collections.emptyList());
+    }
+
+    static Stream<Arguments> invalidDealData() {
+        return Stream.of(
+            Arguments.of("missing opportunity ID", TestDataFactory.createDealWithoutOpportunityId()),
+            Arguments.of("zero TCV", TestDataFactory.createDealWithZeroTCV()),
+            Arguments.of("negative TCV", TestDataFactory.createDealWithNegativeTCV())
+        );
     }
 
     @Nested
@@ -69,8 +85,9 @@ class DealServiceTddTest {
         void createDeal_ValidDeal_ReturnsSavedDeal() {
             // Given
             when(dealRepository.existsBySalesforceOpportunityId(any())).thenReturn(false);
+            when(salesforceService.validateOpportunityExists(any())).thenReturn(true);
             when(dealRepository.save(any(Deal.class))).thenReturn(testDeal);
-            doNothing().when(salesforceService).syncDealToOpportunity(any(Deal.class));
+            when(salesforceService.syncDealToOpportunity(any(Deal.class))).thenReturn(testDeal);
 
             // When
             Deal result = dealService.createDeal(testDeal);
@@ -92,9 +109,9 @@ class DealServiceTddTest {
         void createDeal_ValidatesRulesBeforeSaving() {
             // Given
             when(dealRepository.existsBySalesforceOpportunityId(any())).thenReturn(false);
+            when(salesforceService.validateOpportunityExists(any())).thenReturn(true);
             when(dealRepository.save(any(Deal.class))).thenReturn(testDeal);
-            doNothing().when(salesforceService).syncDealToOpportunity(any(Deal.class));
-            doNothing().when(dealValidationRuleExecutorService).executeValidationRules(any(Deal.class));
+            when(salesforceService.syncDealToOpportunity(any(Deal.class))).thenReturn(testDeal);
 
             // When
             Deal result = dealService.createDeal(testDeal);
@@ -102,12 +119,14 @@ class DealServiceTddTest {
             // Then
             assertThat(result).isNotNull();
             
-            InOrder order = inOrder(dealValidationRuleExecutorService, tcvRuleExecutorService,
-                                  dealRepository, salesforceService);
+            InOrder order = inOrder(dealValidationRuleExecutorService, dealRepository,
+                                  tcvRuleExecutorService, salesforceService);
             order.verify(dealValidationRuleExecutorService).executeValidationRules(testDeal);
+            order.verify(dealRepository).existsBySalesforceOpportunityId(testDeal.getSalesforceOpportunityId());
             order.verify(tcvRuleExecutorService).executeTCVRules(testDeal);
-            order.verify(dealRepository).save(testDeal);
+            order.verify(salesforceService).validateOpportunityExists(testDeal.getSalesforceOpportunityId());
             order.verify(salesforceService).syncDealToOpportunity(testDeal);
+            order.verify(dealRepository).save(testDeal);
         }
     }
 
@@ -137,15 +156,21 @@ class DealServiceTddTest {
                 .hasMessageContaining(DUPLICATE_DEAL_ERROR);
             
             verify(dealRepository, never()).save(any());
+            verify(tcvRuleExecutorService, never()).executeTCVRules(any());
+            verify(salesforceService, never()).validateOpportunityExists(any());
             verify(salesforceService, never()).syncDealToOpportunity(any());
         }
 
         @ParameterizedTest(name = "Should reject invalid deal: {0}")
         @MethodSource("com.aciworldwide.dealdesk.service.DealServiceTddTest#invalidDealData")
         void createDeal_InvalidDeal_ThrowsException(String testCase, Deal invalidDeal) {
+            when(dealValidationRuleExecutorService.executeValidationRules(invalidDeal))
+                .thenReturn(List.of("Invalid deal: " + testCase));
+
             assertThatThrownBy(() -> dealService.createDeal(invalidDeal))
-                .as("Should throw IllegalArgumentException for " + testCase)
-                .isInstanceOf(IllegalArgumentException.class);
+                .as("Should throw validation exception for " + testCase)
+                .isInstanceOf(InvalidDealStateException.class)
+                .hasMessageContaining("Deal validation failed");
             
             verify(dealRepository, never()).save(any());
             verify(salesforceService, never()).syncDealToOpportunity(any());
