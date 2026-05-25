@@ -50,7 +50,7 @@
             "installMaven": true,
             "mavenVersion": "3.9.5"
         },
-        "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+        "ghcr.io/devcontainers/features/docker-in-docker:3": {},
         "ghcr.io/devcontainers-contrib/features/springboot-sdkman:2": {},
         "ghcr.io/devcontainers/features/git:1": {
             "version": "latest",
